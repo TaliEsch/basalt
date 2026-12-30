@@ -140,6 +140,10 @@ inline void rows_dot(const block_nvfp4* const* w, int nb, const TokBlk* tb, floa
         RowAcc r0, r1;
         const block_nvfp4 *w0 = w[0], *w1 = w[1];
         for (int ib = 0; ib < nb; ++ib) {
+            if (ib + 8 < nb) {
+                _mm_prefetch((const char*) (w0 + ib + 8), _MM_HINT_T0);
+                _mm_prefetch((const char*) (w1 + ib + 8), _MM_HINT_T0);
+            }
             const TokBlk* tk = tb + (size_t) ib * NT;
             __m512i aw0, aw1;
             __mmask64 sm0, sm1;
@@ -167,6 +171,7 @@ inline void rows_dot(const block_nvfp4* const* w, int nb, const TokBlk* tb, floa
         RowAcc r0;
         const block_nvfp4* w0 = w[0];
         for (int ib = 0; ib < nb; ++ib) {
+            if (ib + 8 < nb) _mm_prefetch((const char*) (w0 + ib + 8), _MM_HINT_T0);
             const TokBlk* tk = tb + (size_t) ib * NT;
             __m512i aw;
             __mmask64 sm;
