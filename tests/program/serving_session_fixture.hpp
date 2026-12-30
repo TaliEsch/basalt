@@ -37,6 +37,8 @@ struct Session final : basalt::model::ModelSession {
     bool copy_drafts_on = false;
     int64_t limit_from = -1;
     int max_seen_window = 0;
+    int64_t fold_turn_limit = 0;
+    int64_t prompt_fold_turn_limit() const override { return fold_turn_limit; }
     int64_t step_tokens_ = basalt::model::kStepTokens;
     std::atomic<int> beside_calls{0};
     int64_t max_restore_positions = -1;
