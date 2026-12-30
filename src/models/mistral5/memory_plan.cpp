@@ -421,7 +421,11 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
         } else {
             platform::HostMemory vis_hm;
             const bool have_hm = platform::host_available_memory(vis_hm);
-            p.host.pinned += have_hm ? ImageEncoder::staged_bytes(g, vis_hm, platform::ram_reserve())
+            uint64_t exp_bytes = 0;
+            for (const ExpertLayer& el : experts) exp_bytes += (uint64_t) g.n_expert * el.blob_bytes;
+            const uint64_t free_est = c.free > w_bytes ? c.free - w_bytes : 0;
+            const uint64_t off_card_exp = exp_bytes > free_est ? exp_bytes - free_est : 0;
+            p.host.pinned += have_hm ? ImageEncoder::staged_bytes(g, vis_hm, platform::ram_reserve(), off_card_exp)
                                      : ImageEncoder::staged_bytes_ring(g);
         }
     }

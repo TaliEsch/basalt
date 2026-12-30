@@ -575,7 +575,12 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
     // [vision] the encoder's weights in page-locked RAM; an encode borrows its buffers from the expert tier's slots
     if (req.vision) {
         if (!g.vision) return fail("--vision: the pack has no image encoder");
-        if (!vis_.stage(pack_, fd_, err, platform::ram_reserve())) return fail("vision: " + err);
+        size_t free_v = 0, total_v = 0;
+        basalt::core::gpu_mem_info(&free_v, &total_v);
+        uint64_t exp_bytes = 0;
+        for (const ExpertLayer& el : pack_.experts) exp_bytes += (uint64_t) g.n_expert * el.blob_bytes;
+        const uint64_t off_card_exp = exp_bytes > free_v ? exp_bytes - free_v : 0;
+        if (!vis_.stage(pack_, fd_, err, platform::ram_reserve(), nullptr, off_card_exp)) return fail("vision: " + err);
         basalt::log::info("basalt mistral5", "image encoder: %.2f GiB staged in %s RAM, a picture takes %.2f GiB of the card "
                           "while it is read", (double) vis_.weights_bytes() / (double) kGiB, vis_.weights_pinned() ? "page-locked" : "pageable", (double) ImageEncoder::region_bytes(g) / (double) kGiB);
     }
