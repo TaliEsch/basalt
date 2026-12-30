@@ -145,9 +145,10 @@ inline int64_t user_turn_boundary(const std::vector<int64_t>& ids, int64_t turn_
 /// stride inside a long part, a shared-prompt cut) is periodic.
 inline basalt::core::ConversationCheckpoint::Source checkpoint_source(
     int64_t to, int64_t root_at, int64_t turn_at, int64_t user_at, int64_t document_at, int64_t media_at,
-    int64_t media_prefix_at) {
+    int64_t media_prefix_at, int64_t media_anchor_at = -1) {
     if (to == root_at) return basalt::core::ConversationCheckpoint::kRoot;
-    if (to == turn_at || to == user_at || to == document_at || to == media_at || to == media_prefix_at)
+    if (to == turn_at || to == user_at || to == document_at || to == media_at || to == media_prefix_at ||
+        to == media_anchor_at)
         return basalt::core::ConversationCheckpoint::kTurnEnd;
     return basalt::core::ConversationCheckpoint::kPeriodic;
 }
@@ -251,6 +252,15 @@ template <class ImageKey>
 int64_t media_prefix_boundary(const std::vector<ImageKey>& imgs, int64_t floor, int64_t below) {
     if (imgs.size() < 2) return -1;
     const int64_t at = imgs.back().start;
+    return at > floor && at < below ? at : -1;
+}
+
+/// For 3+ image prompts (e.g. [Anchor, Candidate, Crop]), also checkpoint immediately before Image 2 so
+/// subsequent panels sharing Image 1 reuse its KV prefix directly without a separate warmup turn.
+template <class ImageKey>
+int64_t media_anchor_boundary(const std::vector<ImageKey>& imgs, int64_t floor, int64_t below) {
+    if (imgs.size() < 3) return -1;
+    const int64_t at = imgs[1].start;
     return at > floor && at < below ? at : -1;
 }
 
@@ -377,13 +387,15 @@ std::pair<size_t, size_t> pool_stride_victim(const std::vector<std::vector<Check
 /// next user turn resumes from, ConversationCheckpoint::anchor) in place while turn ends rotate.  With nothing else left, the
 /// oldest that is neither the root nor a stride.
 template <class Checkpoint>
-size_t slot_checkpoint_victim(const std::vector<Checkpoint>& checks, int64_t media_a = -1, int64_t media_b = -1) {
+size_t slot_checkpoint_victim(const std::vector<Checkpoint>& checks, int64_t media_a = -1, int64_t media_b = -1,
+                              int64_t media_c = -1) {
     const size_t root = checkpoint_root(checks);
     size_t oldest = checks.size(), any = checks.size();
     for (size_t i = 0; i < checks.size(); ++i) {
         if (i == root || is_stride(checks[i])) continue;
         if (any == checks.size() || checks[i].ids.size() < checks[any].ids.size()) any = i;
-        if ((int64_t) checks[i].ids.size() != media_a && (int64_t) checks[i].ids.size() != media_b && !checks[i].anchor &&
+        if ((int64_t) checks[i].ids.size() != media_a && (int64_t) checks[i].ids.size() != media_b &&
+            (int64_t) checks[i].ids.size() != media_c && !checks[i].anchor &&
             (oldest == checks.size() || checks[i].ids.size() < checks[oldest].ids.size())) oldest = i;
     }
     return oldest < checks.size() ? oldest : any;
@@ -409,7 +421,8 @@ void mark_turn_anchor(std::vector<Checkpoint>& checks, int64_t to) {
 template <class Checkpoint, class IdsEqual>
 void select_slot_checkpoints(std::vector<Checkpoint>& checks, const std::vector<int32_t>& live, IdsEqual ids_equal,
                              std::vector<Checkpoint>& out, int64_t media_a = -1, int64_t media_b = -1,
-                             size_t slot_limit = basalt::program::conv_cache::kSlotCheckpoints) {
+                             size_t slot_limit = basalt::program::conv_cache::kSlotCheckpoints,
+                             int64_t media_c = -1) {
     std::vector<size_t> on, strides;   // the checkpoints on live's path, the strides apart
     for (size_t i = 0; i < checks.size(); ++i) {
         const Checkpoint& c = checks[i];
@@ -433,7 +446,8 @@ void select_slot_checkpoints(std::vector<Checkpoint>& checks, const std::vector<
     }
     // Optional media anchors share the existing checkpoint pool; pressure may evict them as usual.
     for (const size_t i : on)
-        if (((int64_t) checks[i].ids.size() == media_a || (int64_t) checks[i].ids.size() == media_b) &&
+        if (((int64_t) checks[i].ids.size() == media_a || (int64_t) checks[i].ids.size() == media_b ||
+             (int64_t) checks[i].ids.size() == media_c) &&
             std::find(keep.begin(), keep.end(), i) == keep.end())
             keep.push_back(i);
     // the anchor too: the next user turn resumes from it once the tool calls past it are dropped from the history

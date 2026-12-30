@@ -204,18 +204,30 @@ int run_prompt_parts_test() {
     }
     {
         struct Image { int64_t start; uint64_t hash; };
+        using basalt::program::serve::media_anchor_boundary;
         using basalt::program::serve::media_prefix_boundary;
         std::vector<Image> imgs{{10, 100}, {30, 200}};
         check(media_prefix_boundary(imgs, 0, 60) == 30, "media prefix stops before the last image, excluding its identity");
+        check(media_anchor_boundary(imgs, 0, 60) == -1, "two-image prompts rely on media_prefix_boundary alone");
         imgs.back().hash = 300;
         check(media_prefix_boundary(imgs, 0, 60) == 30, "changing a same-sized final image leaves the cut unchanged");
         check(media_prefix_boundary(imgs, 30, 60) == -1, "an already restored media prefix is not read again");
         check(media_prefix_boundary(imgs, 40, 60) == -1, "a cut never moves behind the restored prefix or root");
         check(media_prefix_boundary(imgs, 0, 30) == -1, "a media cut stays below the turn boundary");
+        std::vector<Image> triple{{10, 100}, {30, 200}, {50, 300}};
+        check(media_anchor_boundary(triple, 0, 80) == 30 && media_prefix_boundary(triple, 0, 80) == 50,
+              "three-image [Anchor, Candidate, Crop] prompts checkpoint before Image 2 and Image 3");
+        triple[1].hash = 201;
+        triple[2].hash = 301;
+        check(media_anchor_boundary(triple, 0, 80) == 30 && media_anchor_boundary(triple, 30, 80) == -1 &&
+                  media_anchor_boundary(triple, 0, 30) == -1,
+              "anchor prefix cut stays stable when Candidate/Crop change and respects floor/below");
         imgs.resize(1);
-        check(media_prefix_boundary(imgs, 0, 60) == -1, "one image retains only the existing after-media checkpoint");
+        check(media_prefix_boundary(imgs, 0, 60) == -1 && media_anchor_boundary(imgs, 0, 60) == -1,
+              "one image retains only the existing after-media checkpoint");
         imgs.clear();
-        check(media_prefix_boundary(imgs, 0, 60) == -1, "text requests add no checkpoint");
+        check(media_prefix_boundary(imgs, 0, 60) == -1 && media_anchor_boundary(imgs, 0, 60) == -1,
+              "text requests add no checkpoint");
     }
     {
         using basalt::program::serve::document_question;

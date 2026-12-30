@@ -615,12 +615,16 @@ bool Runtime::slot_turn_checkpoint(int b) {
     }
     c.used = ++check_clock;
     // Keep the root, the latest turn ends, and the optional media boundaries under the shared pool budget.
+    const int64_t media_anchor = sl.imgs.size() > 2 ? sl.imgs[1].start : -1;
     const int64_t media_prefix = sl.imgs.size() > 1 ? sl.imgs.back().start : -1;
     const int64_t media_end = media_end_boundary(sl.imgs, sl.ids, o.image_pad_id, o.video_pad_id);
-    const bool has_media_prefix = std::any_of(sl.checks.begin(), sl.checks.end(), [&](const ConvCheckpoint& k) {
+    const bool has_media_anchor = media_anchor >= 0 && std::any_of(sl.checks.begin(), sl.checks.end(), [&](const ConvCheckpoint& k) {
+        return (int64_t) k.ids.size() == media_anchor;
+    });
+    const bool has_media_prefix = media_prefix != media_anchor && std::any_of(sl.checks.begin(), sl.checks.end(), [&](const ConvCheckpoint& k) {
         return (int64_t) k.ids.size() == media_prefix;
     });
-    const bool has_media_end = media_end != media_prefix && std::any_of(sl.checks.begin(), sl.checks.end(), [&](const ConvCheckpoint& k) {
+    const bool has_media_end = media_end != media_prefix && media_end != media_anchor && std::any_of(sl.checks.begin(), sl.checks.end(), [&](const ConvCheckpoint& k) {
         return (int64_t) k.ids.size() == media_end && k.imgs == sl.imgs;
     });
     // the anchor stays beside the root and the latest turn ends; a new one replaces it
@@ -628,10 +632,10 @@ bool Runtime::slot_turn_checkpoint(int b) {
         for (ConvCheckpoint& k : sl.checks) k.anchor = false;
     const bool has_anchor = std::any_of(sl.checks.begin(), sl.checks.end(), [](const ConvCheckpoint& k) { return k.anchor; });
     const size_t strides = (size_t) std::count_if(sl.checks.begin(), sl.checks.end(), is_stride<ConvCheckpoint>);
-    const size_t most = basalt::program::conv_cache::slot_checkpoints(o.prompt_cache) + (has_media_prefix ? 1 : 0) +
-                        (has_media_end ? 1 : 0) + (has_anchor ? 1 : 0) + strides;
+    const size_t most = basalt::program::conv_cache::slot_checkpoints(o.prompt_cache) + (has_media_anchor ? 1 : 0) +
+                        (has_media_prefix ? 1 : 0) + (has_media_end ? 1 : 0) + (has_anchor ? 1 : 0) + strides;
     while (sl.checks.size() >= most) {
-        const size_t oldest = slot_checkpoint_victim(sl.checks, media_prefix, media_end);
+        const size_t oldest = slot_checkpoint_victim(sl.checks, media_prefix, media_end, media_anchor);
         sl.checks.erase(sl.checks.begin() + (std::ptrdiff_t) oldest);
     }
     c.anchor = sl.pend_anchor;

@@ -272,7 +272,8 @@ Flow Request::complete() {
                                     },
                                     sl.checks, runtime_.req_imgs.size() > 1 ? runtime_.req_imgs.back().start : -1,
                                     media_end_boundary(runtime_.req_imgs, ids, runtime_.o.image_pad_id, runtime_.o.video_pad_id),
-                                    basalt::program::conv_cache::slot_checkpoints(runtime_.o.prompt_cache));
+                                    basalt::program::conv_cache::slot_checkpoints(runtime_.o.prompt_cache),
+                                    runtime_.req_imgs.size() > 2 ? runtime_.req_imgs[1].start : -1);
             basalt::log::info("basalt batch", "slot %d takes %lld tokens (copied in %.1f ms)", runtime_.admit_slot,
                          (long long) runtime_.live.size(), std::chrono::duration<double, std::milli>(Clock::now() - tc0).count());
         }

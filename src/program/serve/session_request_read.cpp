@@ -269,7 +269,7 @@ void SessionRequest::limit_parts() {
     const int64_t lag = rt_.session().checkpoint_lag_rows();
     if (!rt_.session().prefill_pictures_as_text() || rt_.session().prompt_fold_window() > 1 || rt_.session().prefill_yieldable()) return;
     int64_t* late = late_media_;
-    for (int64_t* cut : {&media_prefix_at, &media_at})
+    for (int64_t* cut : {&media_anchor_at, &media_prefix_at, &media_at})
         if (*cut != turn_at && lag_turn_checkpoint(*cut, *cut, n - 1, lag)) *late++ = std::exchange(*cut, -1);
 }
 
@@ -713,7 +713,7 @@ Flow SessionRequest::read_to(int64_t to) {
     }
     if (ck_to >= 0 && !rt_.checkpoint_at(ck_to,
                                          checkpoint_source(ck_to, root_at, turn_at, user_at, document_at, media_at,
-                                                           media_prefix_at),
+                                                           media_prefix_at, media_anchor_at),
                                          ids)) {
         emit_engine_exit("saving a conversation checkpoint failed: " + runtime_.err);
         return Flow::error;

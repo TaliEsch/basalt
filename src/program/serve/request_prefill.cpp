@@ -118,6 +118,7 @@ Flow Request::read_prompt() {
     // ends where the question begins.
     media_at = -1;
     media_prefix_at = -1;
+    media_anchor_at = -1;
     const auto is_pad = [&](int64_t id) {
         return id == runtime_.o.image_pad_id || (runtime_.o.video_pad_id >= 0 && id == runtime_.o.video_pad_id);
     };
@@ -125,12 +126,13 @@ Flow Request::read_prompt() {
         int64_t end = runtime_.req_imgs.back().start;
         while (end < n && is_pad(ids[(size_t) end])) ++end;
         const int64_t last = turn_at > 0 ? turn_at : n - 1;
+        media_anchor_at = media_anchor_boundary(runtime_.req_imgs, std::max(resume, root_at), last);
         media_prefix_at = media_prefix_boundary(runtime_.req_imgs, std::max(resume, root_at), last);
         // exactly where the picture's rows end: a model that reads a picture as one block of rows can stop a read only
         // at a picture's edge
         if (end > std::max(resume, root_at) && end < last) media_at = end;
     }
-    if (user_at == media_at || user_at == media_prefix_at) user_at = -1;
+    if (user_at == media_at || user_at == media_prefix_at || user_at == media_anchor_at) user_at = -1;
     limit_parts();
     shared_at = runtime_.shared_prompt_cuts(ids32);
     // A checkpoint cannot split projected rows. Keep its boundary before that block.
@@ -175,7 +177,7 @@ Flow Request::read_prompt() {
         const int64_t cut = ses.text_turn_cut(user_at);
         if (cut != user_at) user_at = cut > std::max(at, root_at) && cut != document_at ? cut : -1;
     }
-    std::vector<int64_t> stops{root_at, document_at, lag_user ? -1 : user_at, media_prefix_at, media_at, turn_at, n - 1};
+    std::vector<int64_t> stops{root_at, document_at, lag_user ? -1 : user_at, media_anchor_at, media_prefix_at, media_at, turn_at, n - 1};
     stops.insert(stops.end(), stride_at.begin(), stride_at.end());
     stops.insert(stops.end(), shared_at.begin(), shared_at.end());
     std::sort(stops.begin(), stops.end());
